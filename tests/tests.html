@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pruebas — Gestor de tareas JR</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/mocha/10.2.0/mocha.min.css">
+</head>
+<body>
+  <div id="mocha"></div>
+  <!-- Contenedor oculto donde las pruebas de UI pintan el tablero -->
+  <div id="fixture" hidden></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mocha/10.2.0/mocha.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chai/4.3.7/chai.min.js"></script>
+  <script>mocha.setup('bdd');</script>
+
+  <!-- Código a probar -->
+  <script src="../js/taskManager.js"></script>
+  <script src="../js/validation.js"></script>
+
+  <!-- Pruebas -->
+  <script src="taskManager.test.js"></script>
+  <script>mocha.run();</script>
+</body>
+</html>

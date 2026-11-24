@@ -1,0 +1,182 @@
+/* =========================================================================
+ * Paleta: azul oscuro + gris
+ * ========================================================================= */
+:root {
+  --navy-900: #0b1630;   /* barra superior */
+  --navy-800: #13213f;   /* fondo de la página */
+  --navy-700: #1e3461;   /* botones principales */
+  --navy-600: #2c4a80;   /* hover / foco */
+  --blue-400: #5b84c4;   /* acento claro */
+  --gray-100: #f3f4f6;   /* tarjetas */
+  --gray-200: #e5e7eb;   /* formulario */
+  --gray-300: #cfd4dc;   /* columnas */
+  --gray-500: #8a94a6;
+  --gray-600: #5f6b7d;
+
+  /* Bootstrap usa estas variables para foco y enlaces */
+  --bs-primary: var(--navy-700);
+  --bs-primary-rgb: 30, 52, 97;
+  --bs-link-color: var(--navy-700);
+  --bs-focus-ring-color: rgba(91, 132, 196, 0.35);
+}
+
+body {
+  background-color: var(--navy-800);
+  min-height: 100vh;
+}
+
+/* ---------- Barra superior ---------- */
+.app-navbar {
+  background-color: var(--navy-900);
+  border-bottom: 1px solid var(--navy-600);
+}
+
+/* ---------- Formulario ---------- */
+.form-card {
+  background-color: var(--gray-200);
+  border: none;
+}
+
+.form-card .card-header {
+  background-color: var(--gray-300);
+  color: var(--navy-900);
+  border-bottom: none;
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--blue-400);
+  box-shadow: 0 0 0 0.25rem rgba(91, 132, 196, 0.35);
+}
+
+/* ---------- Botones ---------- */
+.btn-primary {
+  --bs-btn-bg: var(--navy-700);
+  --bs-btn-border-color: var(--navy-700);
+  --bs-btn-hover-bg: var(--navy-600);
+  --bs-btn-hover-border-color: var(--navy-600);
+  --bs-btn-active-bg: var(--navy-900);
+  --bs-btn-active-border-color: var(--navy-900);
+}
+
+.btn-update {
+  --bs-btn-color: #fff;
+  --bs-btn-bg: var(--blue-400);
+  --bs-btn-border-color: var(--blue-400);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: var(--navy-600);
+  --bs-btn-hover-border-color: var(--navy-600);
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: var(--navy-700);
+  --bs-btn-active-border-color: var(--navy-700);
+}
+
+.btn-outline-secondary {
+  --bs-btn-color: var(--gray-600);
+  --bs-btn-border-color: var(--gray-500);
+  --bs-btn-hover-bg: var(--gray-600);
+  --bs-btn-hover-border-color: var(--gray-600);
+}
+
+/* ---------- Encabezado del tablero ---------- */
+.board-heading {
+  color: var(--gray-200);
+}
+
+/* ---------- Columnas del tablero ---------- */
+.board-column {
+  background-color: var(--gray-300);
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+  min-height: 200px;
+}
+
+.board-column h3 {
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  color: var(--navy-900);
+}
+
+/* La list-group de Bootstrap pega los items; aquí los separamos como tarjetas */
+.task-list {
+  gap: 0.6rem;
+}
+
+.task-list .list-group-item {
+  border-radius: 0.5rem !important;
+  border-top-width: var(--bs-list-group-border-width) !important;
+  background-color: var(--gray-100);
+}
+
+/* ---------- Tarjeta de tarea ---------- */
+.task-card {
+  cursor: pointer;
+  border-left-width: 5px !important;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.task-card:hover,
+.task-card:focus-visible {
+  transform: translateY(-2px);
+  box-shadow: 0 0.35rem 0.8rem rgba(11, 22, 48, 0.25);
+  outline: none;
+}
+
+.task-card.is-editing {
+  box-shadow: 0 0 0 3px var(--blue-400);
+}
+
+.task-card .task-name {
+  color: var(--navy-900);
+}
+
+.task-card[data-status="PENDIENTE"]   { border-left-color: var(--gray-500) !important; }
+.task-card[data-status="EN PROGRESO"] { border-left-color: var(--blue-400) !important; }
+.task-card[data-status="REVISIÓN"]    { border-left-color: var(--navy-600) !important; }
+.task-card[data-status="HECHO"]       { border-left-color: var(--navy-900) !important; }
+
+.task-card[data-status="HECHO"] .task-name {
+  text-decoration: line-through;
+  color: var(--gray-600);
+}
+
+.task-description {
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+/* ---------- Etiquetas de estado ---------- */
+.badge-pendiente   { background-color: var(--gray-500); color: #fff; }
+.badge-en-progreso { background-color: var(--blue-400); color: #fff; }
+.badge-revision    { background-color: var(--navy-600); color: #fff; }
+.badge-hecho       { background-color: var(--navy-900); color: #fff; }
+.badge-editing     { background-color: var(--blue-400); color: #fff; }
+
+/* ---------- Aviso flotante ---------- */
+.toast.app-toast {
+  background-color: var(--navy-900);
+  color: var(--gray-200);
+}
+
+/* ---------- Botones de las tarjetas ---------- */
+.btn-outline-navy {
+  --bs-btn-color: var(--navy-700);
+  --bs-btn-border-color: var(--navy-700);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: var(--navy-700);
+  --bs-btn-hover-border-color: var(--navy-700);
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: var(--navy-900);
+  --bs-btn-active-border-color: var(--navy-900);
+}
+
+.btn-outline-gray-danger {
+  --bs-btn-color: var(--gray-600);
+  --bs-btn-border-color: var(--gray-500);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: #b02a37;
+  --bs-btn-hover-border-color: #b02a37;
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: #8c1d28;
+  --bs-btn-active-border-color: #8c1d28;
+}
