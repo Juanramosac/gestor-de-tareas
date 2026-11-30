@@ -1,10 +1,14 @@
 package com.jr.gestortareas.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -66,6 +70,18 @@ public class Task {
     @Column(nullable = false, length = 20)
     private String status;
 
+    // Dueño de la tarea (sección 3.4 de la guía: relaciones).
+    // @ManyToOne: MUCHAS tareas pertenecen a UN usuario.
+    // @JoinColumn: en la tabla "tasks" se crea la columna "usuario_id"
+    //              (llave foránea hacia "usuarios").
+    // LAZY: el usuario solo se carga de la BD si de verdad se usa.
+    // @JsonIgnore: el dueño NO se envía en el JSON (el frontend no lo necesita
+    //              y así no se filtran datos del usuario).
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "usuario_id", nullable = false)
+    @JsonIgnore
+    private Usuario owner;
+
     // JPA necesita un constructor vacío para poder crear objetos al leer de la BD.
     public Task() {
     }
@@ -119,5 +135,13 @@ public class Task {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public Usuario getOwner() {
+        return owner;
+    }
+
+    public void setOwner(Usuario owner) {
+        this.owner = owner;
     }
 }
