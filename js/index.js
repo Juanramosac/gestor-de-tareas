@@ -38,6 +38,12 @@ const fields = {
 const taskManager = new TaskManager(api); // "api" viene de api.js
 let editingId = null; // null = creando, número = editando esa tarea
 
+// Si el servidor gratuito estaba dormido, api.js lo despierta y nos avisa.
+// (Un toast no borra el tablero ni el formulario que estés llenando.)
+api.alDespertar = () => {
+  showToast('Despertando el servidor gratuito... puede tardar hasta 2 minutos.');
+};
+
 /* ---------- Al cargar la página ---------- */
 // DOMContentLoaded = el HTML ya está listo. Entonces pedimos las tareas.
 document.addEventListener('DOMContentLoaded', () => {
@@ -50,7 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 /** Pide las tareas al backend y pinta el tablero. */
 async function loadBoard() {
-  showBoardMessage('Cargando tus tareas... Si el servidor estaba dormido, puede tardar hasta un minuto.');
+  showBoardMessage('Cargando tus tareas... Si el servidor estaba dormido, puede tardar hasta 2 minutos.');
   try {
     await taskManager.load();
     renderBoard();

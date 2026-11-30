@@ -25,6 +25,13 @@ const loginFields = {
   password: document.getElementById('password'),
 };
 
+// Si el servidor gratuito estaba dormido, api.js lo despierta y nos avisa
+// con esta función para que el usuario sepa por qué tarda.
+api.alDespertar = () => {
+  showAlert('Despertando el servidor gratuito... puede tardar hasta 2 minutos. No cierres la página: entrarás solo.', 'warning');
+  submitBtn.textContent = 'Despertando servidor...';
+};
+
 // Si api.js nos mandó aquí porque el token venció, lo avisamos.
 // URLSearchParams lee lo que va después del "?" en la URL.
 const params = new URLSearchParams(window.location.search);

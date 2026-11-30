@@ -24,6 +24,12 @@ const registerFields = {
   password2: document.getElementById('password2'),
 };
 
+// Si el servidor gratuito estaba dormido, api.js lo despierta y nos avisa.
+api.alDespertar = () => {
+  showAlert('Despertando el servidor gratuito... puede tardar hasta 2 minutos. No cierres la página.', 'warning');
+  submitBtn.textContent = 'Despertando servidor...';
+};
+
 // Mismo patrón que @Pattern en RegisterRequest.java
 const USERNAME_PATTERN = /^[A-Za-z0-9._-]+$/;
 
