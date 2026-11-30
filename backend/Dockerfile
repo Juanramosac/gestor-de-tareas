@@ -1,21 +1,24 @@
 # =========================================================================
 # Imagen del backend para SnapDeploy (o cualquier hosting de contenedores)
-# Dos etapas: 1) compilar con el JDK + Maven wrapper, 2) ejecutar solo con
-# el JRE. La imagen final no lleva código fuente ni Maven: es más ligera.
+# Dos etapas: 1) compilar con el JDK + Maven, 2) ejecutar solo con el JRE.
+# La imagen final no lleva código fuente ni Maven: es más ligera.
 # =========================================================================
 
 # ---------- Etapa 1: compilar ----------
-FROM eclipse-temurin:21-jdk AS build
+# Usamos la imagen OFICIAL de Maven (ya trae Maven + JDK 21 instalados).
+# ¿Por qué no ./mvnw como en tu PC? SnapDeploy construye para procesadores
+# ARM y ahí el wrapper falla al descomprimir Maven ("failed to untar").
+# Con Maven ya instalado no hay nada que descomprimir.
+FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /app
 
-# Primero solo lo necesario para descargar dependencias: si no cambias el
+# Primero solo el pom.xml para descargar dependencias: si no cambias el
 # pom.xml, Docker reutiliza esta capa y los builds siguientes son rápidos.
-COPY .mvn/ .mvn/
-COPY mvnw pom.xml ./
-RUN chmod +x mvnw && ./mvnw -q -B dependency:go-offline
+COPY pom.xml ./
+RUN mvn -q -B dependency:go-offline
 
 COPY src/ src/
-RUN ./mvnw -q -B package -DskipTests
+RUN mvn -q -B package -DskipTests
 
 # ---------- Etapa 2: ejecutar ----------
 FROM eclipse-temurin:21-jre

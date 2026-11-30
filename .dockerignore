@@ -1,0 +1,7 @@
+# Archivos que NO se envían a Docker al construir la imagen del frontend.
+# (Así la construcción es más rápida y no se cuela nada privado.)
+.git
+backend
+tests
+README.md
+**/.env

@@ -15,8 +15,8 @@
 // En tu PC (Live Server) el backend está en el puerto 8080.
 const LOCAL_API_URL = 'http://localhost:8080';
 
-// URL pública del backend en SnapDeploy (se completa en el despliegue).
-const PRODUCTION_API_URL = '';
+// URL pública del backend en SnapDeploy (contenedor "gestor-tareas-api").
+const PRODUCTION_API_URL = 'https://gestor-tareas-api-a123d.containers.snapdeploy.app';
 
 // Si la página se abre desde localhost/127.0.0.1 usamos el backend local;
 // si se abre desde internet (SnapDeploy), el de producción.
@@ -97,7 +97,12 @@ async function apiRequest(path, method = 'GET', body = null) {
   try {
     response = await fetch(API_URL + path, options);
   } catch (error) {
-    throw new ApiError('No se pudo conectar con el servidor. Revisa que el backend esté encendido.', 0, {});
+    // En local: el backend está apagado. En SnapDeploy (plan gratis): el
+    // servidor se duerme tras 15 min sin visitas y tarda ~1 min en despertar.
+    const mensaje = IS_LOCAL
+      ? 'No se pudo conectar con el servidor. Revisa que el backend esté encendido.'
+      : 'El servidor está despertando (tarda hasta un minuto). Espera un momento y vuelve a intentarlo.';
+    throw new ApiError(mensaje, 0, {});
   }
 
   // b) 204 No Content: no hay JSON que leer (por ejemplo, al eliminar).
