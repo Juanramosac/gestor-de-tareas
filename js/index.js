@@ -1,8 +1,19 @@
 'use strict';
 
 /* =========================================================================
- * Gestor de tareas JR — Lógica de la interfaz
+ * Gestor de tareas JR — Lógica de la interfaz (página del tablero)
+ * -------------------------------------------------------------------------
+ * Ahora las tareas vienen del backend. Por eso:
+ * - Las funciones que guardan o cargan datos son "async" y usan "await".
+ * - Cada llamada al servidor va dentro de try/catch: si el servidor
+ *   rechaza algo (400, 404...) o está apagado, mostramos el error al
+ *   usuario en vez de que la página se rompa.
  * ========================================================================= */
+
+/* ---------- 0. Proteger la página: sin sesión, al login ---------- */
+if (!isLoggedIn()) {
+  window.location.href = 'login.html';
+}
 
 /* ---------- Referencias al DOM ---------- */
 const form = document.getElementById('taskForm');
@@ -11,6 +22,8 @@ const editingBadge = document.getElementById('editingBadge');
 const saveBtn = document.getElementById('saveBtn');
 const cancelBtn = document.getElementById('cancelBtn');
 const board = document.getElementById('taskBoard');
+const userName = document.getElementById('userName');
+const logoutBtn = document.getElementById('logoutBtn');
 
 // Campo del modelo -> <input> del formulario
 const fields = {
@@ -22,46 +35,79 @@ const fields = {
 };
 
 /* ---------- Estado de la app ---------- */
-const taskManager = new TaskManager(getStorage());
+const taskManager = new TaskManager(api); // "api" viene de api.js
 let editingId = null; // null = creando, número = editando esa tarea
 
-// Primera carga: si hay tareas en LocalStorage se usan; si no, se crean 5 de ejemplo.
-if (!taskManager.load()) {
-  seedSampleTasks(taskManager);
+/* ---------- Al cargar la página ---------- */
+// DOMContentLoaded = el HTML ya está listo. Entonces pedimos las tareas.
+document.addEventListener('DOMContentLoaded', () => {
+  const usuario = getUsuario();
+  if (usuario) {
+    userName.textContent = usuario.nombre;
+  }
+  loadBoard();
+});
+
+/** Pide las tareas al backend y pinta el tablero. */
+async function loadBoard() {
+  showBoardMessage('Cargando tus tareas... Si el servidor estaba dormido, puede tardar hasta un minuto.');
+  try {
+    await taskManager.load();
+    renderBoard();
+  } catch (error) {
+    showBoardMessage(error.message, true);
+  }
 }
-renderBoard();
 
 /* ---------- Eventos ---------- */
 
-form.addEventListener('submit', (event) => {
+form.addEventListener('submit', async (event) => {
   event.preventDefault();
 
+  // 1) Validación en el navegador (rápida, sin ir al servidor).
   const values = readForm();
   const original = editingId !== null ? taskManager.getTaskById(editingId) : null;
   const errors = validateTaskForm(values, { originalDueDate: original ? original.dueDate : undefined });
 
   showErrors(errors);
   if (Object.keys(errors).length > 0) {
-    const firstInvalid = Object.keys(fields).find((key) => errors[key]);
-    fields[firstInvalid].focus();
+    focusFirstError(errors);
     return;
   }
 
-  if (editingId !== null) {
-    taskManager.updateTask(editingId, values);
-    showToast(`Tarea "${values.name}" actualizada.`);
-  } else {
-    taskManager.addTask(values.name, values.description, values.assignedTo, values.dueDate, values.status);
-    showToast(`Tarea "${values.name}" creada.`);
+  // 2) Enviamos al backend. Mientras tanto, desactivamos el botón para
+  //    que no se envíe dos veces.
+  setSaving(true);
+  try {
+    if (editingId !== null) {
+      await taskManager.updateTask(editingId, values);
+      showToast(`Tarea "${values.name}" actualizada.`);
+    } else {
+      await taskManager.addTask(values.name, values.description, values.assignedTo, values.dueDate, values.status);
+      showToast(`Tarea "${values.name}" creada.`);
+    }
+    // 3) Solo si el servidor respondió bien, limpiamos y repintamos.
+    resetForm();
+    renderBoard();
+  } catch (error) {
+    // El servidor también valida (sección "validaciones en ambas capas").
+    // Sus errores por campo usan los mismos nombres que nuestros inputs.
+    showErrors(error.errors);
+    focusFirstError(error.errors);
+    showToast(error.message, true);
+  } finally {
+    setSaving(false);
   }
-
-  resetForm();
-  renderBoard();
 });
 
 cancelBtn.addEventListener('click', () => {
   resetForm();
   renderBoard();
+});
+
+logoutBtn.addEventListener('click', () => {
+  clearSession();
+  window.location.href = 'login.html';
 });
 
 // Al corregir un campo con error, se vuelve a validar solo ese campo.
@@ -76,18 +122,21 @@ Object.entries(fields).forEach(([key, input]) => {
 });
 
 // Delegación de eventos: un solo listener para todas las tarjetas.
-board.addEventListener('click', (event) => {
+board.addEventListener('click', async (event) => {
+  // Botón "Reintentar" del mensaje de error del tablero.
+  if (event.target.closest('#retryBtn')) {
+    loadBoard();
+    return;
+  }
+
   const card = event.target.closest('.task-card');
   if (!card) return;
   const id = Number(card.dataset.taskId);
 
   if (event.target.closest('.btn-delete')) {
-    deleteTask(id);
+    await deleteTask(id);
   } else if (event.target.closest('.btn-done')) {
-    const task = taskManager.markAsDone(id);
-    if (editingId === id) resetForm();
-    renderBoard();
-    showToast(`Tarea "${task.name}" marcada como hecha.`);
+    await markTaskAsDone(id);
   } else {
     startEditing(id);
   }
@@ -109,6 +158,23 @@ function renderBoard() {
     const card = board.querySelector(`[data-task-id="${editingId}"]`);
     if (card) card.classList.add('is-editing');
   }
+}
+
+/** Muestra un mensaje en lugar del tablero (cargando o error). */
+function showBoardMessage(message, isError = false) {
+  let extra = '';
+  if (isError) {
+    extra = '<div><button type="button" id="retryBtn" class="btn btn-sm btn-light mt-2">Reintentar</button></div>';
+  }
+  const spinner = isError ? '' : '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>';
+
+  board.innerHTML = `
+    <div class="col-12">
+      <div class="board-message ${isError ? 'is-error' : ''}" role="status">
+        ${spinner}<span>${escapeHtml(message)}</span>
+        ${extra}
+      </div>
+    </div>`;
 }
 
 function readForm() {
@@ -156,19 +222,49 @@ function resetForm() {
   editingBadge.classList.add('d-none');
 }
 
-function deleteTask(id) {
+/** Desactiva el botón mientras se guarda, para evitar dobles envíos. */
+function setSaving(isSaving) {
+  saveBtn.disabled = isSaving;
+  if (isSaving) {
+    saveBtn.textContent = 'Guardando...';
+  } else {
+    saveBtn.textContent = editingId !== null ? 'Actualizar' : 'Guardar';
+  }
+}
+
+async function markTaskAsDone(id) {
+  try {
+    const task = await taskManager.markAsDone(id);
+    if (editingId === id) resetForm();
+    renderBoard();
+    showToast(`Tarea "${task.name}" marcada como hecha.`);
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+async function deleteTask(id) {
   const task = taskManager.getTaskById(id);
   if (!task) return;
   if (!window.confirm(`¿Eliminar la tarea "${task.name}"?`)) return;
 
-  taskManager.deleteTask(id);
-  if (editingId === id) resetForm();
-  renderBoard();
-  showToast(`Tarea "${task.name}" eliminada.`);
+  try {
+    await taskManager.deleteTask(id);
+    if (editingId === id) resetForm();
+    renderBoard();
+    showToast(`Tarea "${task.name}" eliminada.`);
+  } catch (error) {
+    showToast(error.message, true);
+  }
 }
 
 function showErrors(errors) {
   Object.keys(fields).forEach((key) => setFieldError(key, errors[key]));
+}
+
+function focusFirstError(errors) {
+  const firstInvalid = Object.keys(fields).find((key) => errors[key]);
+  if (firstInvalid) fields[firstInvalid].focus();
 }
 
 function setFieldError(key, message) {
@@ -178,39 +274,12 @@ function setFieldError(key, message) {
   feedback.textContent = message || '';
 }
 
-function showToast(message) {
+/** Aviso flotante. isError = true lo pinta en rojo. */
+function showToast(message, isError = false) {
+  const toast = document.getElementById('appToast');
   document.getElementById('appToastBody').textContent = message;
+  toast.classList.toggle('is-error', isError);
   if (window.bootstrap) {
-    bootstrap.Toast.getOrCreateInstance(document.getElementById('appToast'), { delay: 2500 }).show();
+    bootstrap.Toast.getOrCreateInstance(toast, { delay: isError ? 5000 : 2500 }).show();
   }
-}
-
-/** localStorage puede no estar disponible (modo privado estricto, etc.). */
-function getStorage() {
-  try {
-    const testKey = '__gestorTareasJR_test__';
-    window.localStorage.setItem(testKey, '1');
-    window.localStorage.removeItem(testKey);
-    return window.localStorage;
-  } catch (error) {
-    console.warn('LocalStorage no disponible: las tareas no se guardarán.', error);
-    return null;
-  }
-}
-
-/** Tareas de ejemplo: solo se crean la primera vez (cuando LocalStorage está vacío). */
-function seedSampleTasks(manager) {
-  const inDays = (days) => {
-    const date = new Date();
-    date.setDate(date.getDate() + days);
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${date.getFullYear()}-${month}-${day}`;
-  };
-
-  manager.addTask('Diseñar wireframes', 'Bocetar la pantalla principal con el formulario y el tablero de tareas.', 'Laura Gómez', inDays(1), 'HECHO');
-  manager.addTask('Maquetar con Bootstrap', 'Pasar los wireframes a HTML usando el grid y los componentes de Bootstrap.', 'Carlos Pérez', inDays(2), 'REVISIÓN');
-  manager.addTask('Crear clase TaskManager', 'Implementar agregar, actualizar, eliminar y asignar tareas.', 'María López', inDays(3), 'EN PROGRESO');
-  manager.addTask('Persistir en LocalStorage', 'Guardar y cargar las tareas para que no se pierdan al cerrar el navegador.', 'Andrés Díaz', inDays(5), 'PENDIENTE');
-  manager.addTask('Escribir pruebas unitarias', 'Pruebas con Mocha y Chai para TaskManager y la interfaz.', 'Sofía Martín', inDays(7), 'PENDIENTE');
 }

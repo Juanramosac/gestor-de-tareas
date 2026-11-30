@@ -2,38 +2,70 @@
 
 const { expect } = chai;
 
-/** Storage falso en memoria: así las pruebas no tocan el LocalStorage real. */
-function createMemoryStorage() {
-  const data = {};
-  return {
-    getItem: (key) => (key in data ? data[key] : null),
-    setItem: (key, value) => { data[key] = String(value); },
-    removeItem: (key) => { delete data[key]; },
-  };
-}
+/* =====================================================================
+ * API falsa en memoria
+ * ---------------------------------------------------------------------
+ * TaskManager ya no usa localStorage: llama a un objeto "api" que hace
+ * fetch al backend. En las pruebas NO queremos depender de que Spring
+ * Boot y MySQL estén encendidos, así que le pasamos una API falsa que
+ * hace lo mismo pero guardando las tareas en un arreglo.
+ * (Es la misma idea que @MockitoBean en las pruebas de Spring: sección 6
+ * de la guía de estudio.)
+ * ===================================================================== */
+function createFakeApi() {
+  const db = [];     // "base de datos" en memoria
+  let nextId = 1;    // simula el AUTO_INCREMENT de MySQL
 
-/** Lee lo que TaskManager guardó en el storage. */
-function readStored(storage) {
-  return JSON.parse(storage.getItem('test'));
+  return {
+    db, // lo exponemos para revisar qué "llegó al servidor"
+
+    async getTasks() {
+      // Devolvemos copias, como hace un servidor de verdad.
+      return db.map((task) => ({ ...task }));
+    },
+
+    async createTask(task) {
+      const created = { id: nextId, ...task };
+      nextId += 1;
+      db.push(created);
+      return { ...created };
+    },
+
+    async updateTask(id, task) {
+      const index = db.findIndex((t) => t.id === id);
+      if (index === -1) throw new Error('404: no existe la tarea ' + id);
+      db[index] = { id, ...task };
+      return { ...db[index] };
+    },
+
+    async deleteTask(id) {
+      const index = db.findIndex((t) => t.id === id);
+      if (index === -1) throw new Error('404: no existe la tarea ' + id);
+      db.splice(index, 1);
+      return null;
+    },
+  };
 }
 
 const FUTURE_DATE = '2099-12-31';
 
 /* =====================================================================
  * Pruebas unitarias de la clase TaskManager
+ * Los métodos son async, así que las pruebas también: Mocha espera a que
+ * termine la Promesa antes de revisar los resultados.
  * ===================================================================== */
 describe('TaskManager', () => {
-  let storage;
+  let fakeApi;
   let manager;
 
   beforeEach(() => {
-    storage = createMemoryStorage();
-    manager = new TaskManager(storage, 'test');
+    fakeApi = createFakeApi();
+    manager = new TaskManager(fakeApi);
   });
 
   describe('addTask (Agregar)', () => {
-    it('agrega una tarea con todos sus datos y un id', () => {
-      const task = manager.addTask('Tarea 1', 'Descripción 1', 'Juan', FUTURE_DATE, 'EN PROGRESO');
+    it('crea la tarea en el servidor y usa el id que devuelve', async () => {
+      const task = await manager.addTask('Tarea 1', 'Descripción 1', 'Juan', FUTURE_DATE, 'EN PROGRESO');
 
       expect(manager.tasks).to.have.lengthOf(1);
       expect(task).to.deep.equal({
@@ -44,136 +76,116 @@ describe('TaskManager', () => {
         dueDate: FUTURE_DATE,
         status: 'EN PROGRESO',
       });
+      expect(fakeApi.db).to.have.lengthOf(1);
     });
 
-    it('asigna ids únicos e incrementales', () => {
-      const a = manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      const b = manager.addTask('B', 'desc B', 'Ana', FUTURE_DATE);
+    it('los ids vienen del servidor (únicos e incrementales)', async () => {
+      const a = await manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
+      const b = await manager.addTask('B', 'desc B', 'Ana', FUTURE_DATE);
       expect(a.id).to.equal(1);
       expect(b.id).to.equal(2);
     });
 
-    it('usa PENDIENTE como estado por defecto', () => {
-      const task = manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
+    it('usa PENDIENTE como estado por defecto', async () => {
+      const task = await manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
       expect(task.status).to.equal('PENDIENTE');
     });
+  });
 
-    it('guarda la tarea nueva en el storage', () => {
-      manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      expect(readStored(storage).tasks).to.have.lengthOf(1);
-      expect(readStored(storage).tasks[0].name).to.equal('A');
+  describe('load (GET al servidor)', () => {
+    it('trae las tareas que ya estaban guardadas en el servidor', async () => {
+      await fakeApi.createTask({ name: 'A', description: 'desc A', assignedTo: 'Juan', dueDate: FUTURE_DATE, status: 'PENDIENTE' });
+      await fakeApi.createTask({ name: 'B', description: 'desc B', assignedTo: 'Ana', dueDate: FUTURE_DATE, status: 'HECHO' });
+
+      await manager.load();
+
+      expect(manager.tasks.map((t) => t.name)).to.deep.equal(['A', 'B']);
+    });
+
+    it('si el servidor falla, el error llega a quien llamó a load()', async () => {
+      fakeApi.getTasks = async () => { throw new Error('No se pudo conectar con el servidor.'); };
+      let caught = null;
+      try {
+        await manager.load();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).to.not.equal(null);
+      expect(caught.message).to.match(/No se pudo conectar/);
     });
   });
 
   describe('deleteTask (Eliminar)', () => {
-    it('elimina la tarea indicada y deja las demás', () => {
-      const a = manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      const b = manager.addTask('B', 'desc B', 'Ana', FUTURE_DATE);
+    it('elimina la tarea en el servidor y en la copia local', async () => {
+      const a = await manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
+      const b = await manager.addTask('B', 'desc B', 'Ana', FUTURE_DATE);
 
-      const result = manager.deleteTask(a.id);
+      const result = await manager.deleteTask(a.id);
 
       expect(result).to.equal(true);
-      expect(manager.tasks).to.have.lengthOf(1);
       expect(manager.getTaskById(a.id)).to.equal(null);
       expect(manager.getTaskById(b.id)).to.not.equal(null);
+      expect(fakeApi.db.map((t) => t.id)).to.deep.equal([b.id]);
     });
 
-    it('devuelve false si la tarea no existe', () => {
-      manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      expect(manager.deleteTask(999)).to.equal(false);
-      expect(manager.tasks).to.have.lengthOf(1);
-    });
-
-    it('elimina la tarea también del storage', () => {
-      const a = manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      manager.deleteTask(a.id);
-      expect(readStored(storage).tasks).to.have.lengthOf(0);
+    it('devuelve false si la tarea no existe (y no llama al servidor)', async () => {
+      await manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
+      expect(await manager.deleteTask(999)).to.equal(false);
+      expect(fakeApi.db).to.have.lengthOf(1);
     });
   });
 
   describe('updateTask (Actualizar)', () => {
-    it('actualiza los campos indicados', () => {
-      const task = manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
+    it('actualiza los campos indicados y conserva los demás', async () => {
+      const task = await manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
 
-      manager.updateTask(task.id, { name: 'A editada', status: 'REVISIÓN' });
+      await manager.updateTask(task.id, { name: 'A editada', status: 'REVISIÓN' });
 
       const updated = manager.getTaskById(task.id);
       expect(updated.name).to.equal('A editada');
       expect(updated.status).to.equal('REVISIÓN');
       expect(updated.description).to.equal('desc A'); // lo demás no cambia
+      expect(fakeApi.db[0].name).to.equal('A editada'); // llegó al servidor
     });
 
-    it('no permite cambiar el id', () => {
-      const task = manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      manager.updateTask(task.id, { id: 50 });
+    it('envía la tarea COMPLETA en el PUT (el backend valida todos los campos)', async () => {
+      const task = await manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
+      let sentBody = null;
+      const originalUpdate = fakeApi.updateTask;
+      fakeApi.updateTask = async (id, body) => {
+        sentBody = body;
+        return originalUpdate(id, body);
+      };
+
+      await manager.updateTask(task.id, { status: 'HECHO' });
+
+      expect(sentBody).to.have.all.keys('name', 'description', 'assignedTo', 'dueDate', 'status');
+    });
+
+    it('no permite cambiar el id', async () => {
+      const task = await manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
+      await manager.updateTask(task.id, { id: 50 });
       expect(manager.getTaskById(task.id)).to.not.equal(null);
       expect(manager.getTaskById(50)).to.equal(null);
     });
 
-    it('devuelve null si la tarea no existe', () => {
-      expect(manager.updateTask(999, { name: 'X' })).to.equal(null);
-    });
-
-    it('guarda los cambios en el storage', () => {
-      const task = manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      manager.updateTask(task.id, { name: 'Nuevo nombre' });
-      expect(readStored(storage).tasks[0].name).to.equal('Nuevo nombre');
+    it('devuelve null si la tarea no existe', async () => {
+      expect(await manager.updateTask(999, { name: 'X' })).to.equal(null);
     });
   });
 
-  describe('assignTo (Asignar a)', () => {
-    it('cambia la persona asignada', () => {
-      const task = manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      manager.assignTo(task.id, 'Laura');
+  describe('assignTo y markAsDone', () => {
+    it('assignTo cambia la persona asignada', async () => {
+      const task = await manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
+      await manager.assignTo(task.id, 'Laura');
       expect(manager.getTaskById(task.id).assignedTo).to.equal('Laura');
     });
 
-    it('guarda la nueva asignación en el storage', () => {
-      const task = manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      manager.assignTo(task.id, 'Laura');
-      expect(readStored(storage).tasks[0].assignedTo).to.equal('Laura');
-    });
-
-    it('devuelve null si la tarea no existe', () => {
-      expect(manager.assignTo(999, 'Laura')).to.equal(null);
-    });
-  });
-
-  describe('markAsDone', () => {
-    it('cambia el estado a HECHO', () => {
-      const task = manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      manager.markAsDone(task.id);
+    it('markAsDone cambia el estado a HECHO', async () => {
+      const task = await manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
+      await manager.markAsDone(task.id);
       expect(manager.getTaskById(task.id).status).to.equal('HECHO');
-    });
-  });
-
-  describe('load (LocalStorage)', () => {
-    it('recupera las tareas guardadas por otra instancia', () => {
-      manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      manager.addTask('B', 'desc B', 'Ana', FUTURE_DATE);
-
-      const reopened = new TaskManager(storage, 'test'); // simula reabrir el navegador
-      expect(reopened.load()).to.equal(true);
-      expect(reopened.tasks.map((t) => t.name)).to.deep.equal(['A', 'B']);
-    });
-
-    it('continúa la numeración de ids tras cargar', () => {
-      manager.addTask('A', 'desc A', 'Juan', FUTURE_DATE);
-      manager.addTask('B', 'desc B', 'Ana', FUTURE_DATE);
-
-      const reopened = new TaskManager(storage, 'test');
-      reopened.load();
-      expect(reopened.addTask('C', 'desc C', 'Leo', FUTURE_DATE).id).to.equal(3);
-    });
-
-    it('devuelve false si no hay nada guardado', () => {
-      expect(manager.load()).to.equal(false);
-      expect(manager.tasks).to.have.lengthOf(0);
-    });
-
-    it('ignora datos corruptos sin romperse', () => {
-      storage.setItem('test', '{esto no es JSON');
-      expect(manager.load()).to.equal(false);
+      expect(fakeApi.db[0].status).to.equal('HECHO');
     });
   });
 });
@@ -186,7 +198,7 @@ describe('UI: lista de tareas', () => {
   let container;
 
   beforeEach(() => {
-    manager = new TaskManager(createMemoryStorage(), 'test');
+    manager = new TaskManager(createFakeApi());
     container = document.createElement('div');
     document.getElementById('fixture').appendChild(container);
   });
@@ -195,8 +207,8 @@ describe('UI: lista de tareas', () => {
     container.remove();
   });
 
-  it('al agregar una tarea, aparece en el grupo de la lista HTML', () => {
-    const task = manager.addTask('Tarea UI', 'Probar el render', 'Juan', FUTURE_DATE, 'EN PROGRESO');
+  it('al agregar una tarea, aparece en el grupo de la lista HTML', async () => {
+    const task = await manager.addTask('Tarea UI', 'Probar el render', 'Juan', FUTURE_DATE, 'EN PROGRESO');
     manager.render(container);
 
     const card = container.querySelector(`[data-task-id="${task.id}"]`);
@@ -207,13 +219,13 @@ describe('UI: lista de tareas', () => {
     expect(card.querySelector('.task-due').textContent).to.equal('31/12/2099');
   });
 
-  it('al eliminar una tarea, desaparece del grupo de la lista HTML', () => {
-    const a = manager.addTask('Se queda', 'desc', 'Juan', FUTURE_DATE);
-    const b = manager.addTask('Se va', 'desc', 'Ana', FUTURE_DATE);
+  it('al eliminar una tarea, desaparece del grupo de la lista HTML', async () => {
+    const a = await manager.addTask('Se queda', 'desc', 'Juan', FUTURE_DATE);
+    const b = await manager.addTask('Se va', 'desc', 'Ana', FUTURE_DATE);
     manager.render(container);
     expect(container.querySelectorAll('.task-card')).to.have.lengthOf(2);
 
-    manager.deleteTask(b.id);
+    await manager.deleteTask(b.id);
     manager.render(container);
 
     expect(container.querySelector(`[data-task-id="${b.id}"]`)).to.equal(null);
@@ -221,9 +233,9 @@ describe('UI: lista de tareas', () => {
     expect(container.querySelectorAll('.task-card')).to.have.lengthOf(1);
   });
 
-  it('al actualizar el estado, la tarjeta cambia de columna', () => {
-    const task = manager.addTask('Mover', 'desc', 'Juan', FUTURE_DATE, 'PENDIENTE');
-    manager.updateTask(task.id, { status: 'HECHO' });
+  it('al actualizar el estado, la tarjeta cambia de columna', async () => {
+    const task = await manager.addTask('Mover', 'desc', 'Juan', FUTURE_DATE, 'PENDIENTE');
+    await manager.updateTask(task.id, { status: 'HECHO' });
     manager.render(container);
 
     const card = container.querySelector(`[data-task-id="${task.id}"]`);
@@ -236,8 +248,8 @@ describe('UI: lista de tareas', () => {
     expect(statuses).to.deep.equal(['PENDIENTE', 'EN PROGRESO', 'REVISIÓN', 'HECHO']);
   });
 
-  it('escapa el HTML que escribe el usuario', () => {
-    manager.addTask('<img src=x onerror=alert(1)>', 'desc', 'Juan', FUTURE_DATE);
+  it('escapa el HTML que escribe el usuario', async () => {
+    await manager.addTask('<img src=x onerror=alert(1)>', 'desc', 'Juan', FUTURE_DATE);
     manager.render(container);
     expect(container.querySelector('img')).to.equal(null);
     expect(container.querySelector('.task-name').textContent).to.equal('<img src=x onerror=alert(1)>');
@@ -245,7 +257,7 @@ describe('UI: lista de tareas', () => {
 });
 
 /* =====================================================================
- * Pruebas de la validación del formulario
+ * Pruebas de la validación del formulario (no cambia: es una función pura)
  * ===================================================================== */
 describe('validateTaskForm', () => {
   const valid = {

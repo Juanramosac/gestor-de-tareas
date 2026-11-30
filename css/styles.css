@@ -158,6 +158,50 @@ body {
   color: var(--gray-200);
 }
 
+/* Aviso de error (el servidor rechazó algo o está apagado) */
+.toast.app-toast.is-error {
+  background-color: #8c1d28;
+  color: #fff;
+}
+
+/* ---------- Mensaje del tablero (cargando / error) ---------- */
+.board-message {
+  background-color: var(--gray-300);
+  color: var(--navy-900);
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.board-message.is-error {
+  background-color: #f8d7da;
+  color: #8c1d28;
+}
+
+/* ---------- Páginas de login y registro ---------- */
+.auth-wrapper {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  background-color: var(--gray-200);
+  border: none;
+}
+
+.auth-brand {
+  color: var(--navy-600);
+  font-weight: 600;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 /* ---------- Botones de las tarjetas ---------- */
 .btn-outline-navy {
   --bs-btn-color: var(--navy-700);

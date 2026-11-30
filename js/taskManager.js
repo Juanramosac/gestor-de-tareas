@@ -3,11 +3,15 @@
 /* =========================================================================
  * Gestor de tareas JR — Modelo de datos (clase TaskManager)
  * -------------------------------------------------------------------------
- * - Guarda las tareas en memoria (this.tasks).
- * - Cada operación que modifica datos (agregar, actualizar, asignar,
- *   eliminar) llama a save(), así LocalStorage siempre está sincronizado.
- * - El "storage" se inyecta por el constructor: en la app es
- *   window.localStorage y en las pruebas es un storage falso en memoria.
+ * - Las tareas se guardan en MySQL a través del backend (Spring Boot).
+ * - this.tasks es solo una COPIA en memoria para poder pintar el tablero
+ *   rápido, sin pedir todo al servidor cada vez.
+ * - Cada operación que modifica datos llama primero al backend y SOLO si el
+ *   servidor responde bien actualiza la copia en memoria.
+ * - La "api" se inyecta por el constructor: en la app es el objeto api de
+ *   api.js y en las pruebas es una API falsa en memoria.
+ * - Los métodos que hablan con el servidor son async: devuelven una Promesa
+ *   y se usan con await (ej: await taskManager.addTask(...)).
  * ========================================================================= */
 
 const STATUSES = ['PENDIENTE', 'EN PROGRESO', 'REVISIÓN', 'HECHO'];
@@ -73,48 +77,73 @@ function createTaskHtml(task) {
 
 class TaskManager {
   /**
-   * @param {Storage|null} storage  window.localStorage o un objeto con getItem/setItem.
-   * @param {string} storageKey     clave bajo la que se guardan los datos.
+   * @param {object} api  objeto con getTasks, createTask, updateTask y deleteTask
+   *                      (el de api.js, o uno falso en las pruebas).
    */
-  constructor(storage = null, storageKey = 'gestorTareasJR') {
-    this.storage = storage;
-    this.storageKey = storageKey;
+  constructor(api) {
+    this.api = api;
     this.tasks = [];
-    this.currentId = 0;
+  }
+
+  /* ---------------- Cargar desde el servidor ---------------- */
+
+  /** Pide al backend las tareas del usuario (GET /api/tasks). */
+  async load() {
+    this.tasks = await this.api.getTasks();
+    return this.tasks;
   }
 
   /* ---------------- Operaciones CRUD ---------------- */
 
-  addTask(name, description, assignedTo, dueDate, status = 'PENDIENTE') {
-    this.currentId += 1;
-    const task = { id: this.currentId, name, description, assignedTo, dueDate, status };
-    this.tasks.push(task);
-    this.save();
-    return task;
+  /** Crea la tarea en el backend (POST) y la agrega a la copia local. */
+  async addTask(name, description, assignedTo, dueDate, status = 'PENDIENTE') {
+    // El id NO lo inventamos aquí: lo genera MySQL y viene en la respuesta.
+    const created = await this.api.createTask({ name, description, assignedTo, dueDate, status });
+    this.tasks.push(created);
+    return created;
   }
 
   getTaskById(id) {
     return this.tasks.find((task) => task.id === Number(id)) || null;
   }
 
-  /** Actualiza solo los campos permitidos (el id nunca cambia). */
-  updateTask(id, changes) {
+  /**
+   * Actualiza una tarea (PUT). Solo cambia los campos permitidos; el id
+   * nunca cambia. Devuelve null si la tarea no existe.
+   */
+  async updateTask(id, changes) {
     const task = this.getTaskById(id);
     if (!task) return null;
 
+    // El backend pide la tarea COMPLETA en el PUT: partimos de la actual
+    // y le aplicamos solo los cambios permitidos.
+    const data = {
+      name: task.name,
+      description: task.description,
+      assignedTo: task.assignedTo,
+      dueDate: task.dueDate,
+      status: task.status,
+    };
     ['name', 'description', 'assignedTo', 'dueDate', 'status'].forEach((field) => {
-      if (changes[field] !== undefined) task[field] = changes[field];
+      if (changes[field] !== undefined) data[field] = changes[field];
     });
-    this.save();
-    return task;
+
+    const updated = await this.api.updateTask(task.id, data);
+
+    // Reemplazamos la tarea vieja por la que devolvió el servidor.
+    const index = this.tasks.indexOf(task);
+    this.tasks[index] = updated;
+    return updated;
   }
 
-  deleteTask(id) {
-    const previousLength = this.tasks.length;
-    this.tasks = this.tasks.filter((task) => task.id !== Number(id));
-    const wasDeleted = this.tasks.length < previousLength;
-    if (wasDeleted) this.save();
-    return wasDeleted;
+  /** Elimina la tarea (DELETE). Devuelve false si no existe. */
+  async deleteTask(id) {
+    const task = this.getTaskById(id);
+    if (!task) return false;
+
+    await this.api.deleteTask(task.id);
+    this.tasks = this.tasks.filter((t) => t.id !== task.id);
+    return true;
   }
 
   assignTo(id, person) {
@@ -129,32 +158,6 @@ class TaskManager {
     return this.tasks
       .filter((task) => task.status === status)
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  }
-
-  /* ---------------- Persistencia (LocalStorage) ---------------- */
-
-  save() {
-    if (!this.storage) return;
-    const data = { currentId: this.currentId, tasks: this.tasks };
-    this.storage.setItem(this.storageKey, JSON.stringify(data));
-  }
-
-  /** Carga las tareas guardadas. Devuelve true si había datos. */
-  load() {
-    if (!this.storage) return false;
-    const raw = this.storage.getItem(this.storageKey);
-    if (!raw) return false;
-
-    try {
-      const data = JSON.parse(raw);
-      this.tasks = Array.isArray(data.tasks) ? data.tasks : [];
-      const maxId = this.tasks.reduce((max, task) => Math.max(max, task.id), 0);
-      this.currentId = Math.max(Number(data.currentId) || 0, maxId);
-      return true;
-    } catch (error) {
-      console.warn('Datos guardados corruptos, se ignoran.', error);
-      return false;
-    }
   }
 
   /* ---------------- Render ---------------- */
