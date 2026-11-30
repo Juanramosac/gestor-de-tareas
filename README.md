@@ -4,8 +4,15 @@ Aplicación **full-stack** para organizar tareas en un tablero (PENDIENTE, EN PR
 
 - **Frontend:** HTML, CSS (Bootstrap 5) y JavaScript Vanilla con `fetch`.
 - **Backend:** API REST con Spring Boot 4 (Java 21), Spring Security y JWT.
-- **Base de datos:** MySQL.
-- **Despliegue:** SnapDeploy (un contenedor para el backend y otro para el frontend).
+- **Base de datos:** MySQL en local; en producción, TiDB Cloud Starter (gratis y compatible con MySQL).
+- **Despliegue:** SnapDeploy, plan gratuito (un contenedor para el backend y otro para el frontend).
+
+## URL del proyecto
+
+- **App (frontend):** https://gestor-tareas-a123d.containers.snapdeploy.app
+- **API (backend):** https://gestor-tareas-api-a123d.containers.snapdeploy.app
+
+> Plan gratuito: si nadie la usa en ~15 minutos, la app se duerme. La primera visita tarda alrededor de **1 minuto** en despertar; después va normal.
 
 Cada usuario se registra, inicia sesión y ve **solo sus propias tareas**.
 
@@ -22,8 +29,9 @@ gestor-de-tareas/
 │   ├── index.js        ← lógica del tablero
 │   ├── login.js / register.js
 ├── tests/              ← pruebas del frontend (Mocha + Chai, abrir tests/tests.html)
+├── Dockerfile          ← imagen del FRONTEND (nginx sirve los HTML/CSS/JS)
 └── backend/            ← API REST con Spring Boot
-    ├── Dockerfile
+    ├── Dockerfile      ← imagen del BACKEND (Maven compila, Java ejecuta)
     ├── .env.example    ← plantilla de variables locales
     └── src/main/java/com/jr/gestortareas/
         ├── config/      SecurityConfig, CorsConfig
@@ -68,39 +76,42 @@ Las rutas con token necesitan el header `Authorization: Bearer <token>`.
 3. Abre `index.html` con **Live Server** (puerto 5500). Regístrate y empieza a crear tareas.
 4. Pruebas: `.\mvnw.cmd test` (backend) y `tests/tests.html` en el navegador (frontend).
 
-## Despliegue en SnapDeploy
+## Despliegue (todo gratis)
 
-Se crean **dos contenedores** desde este mismo repositorio de GitHub, más el complemento MySQL.
+```
+Navegador ──▶ Frontend (SnapDeploy, nginx) ──fetch + JWT──▶ Backend (SnapDeploy, Spring Boot) ──TLS──▶ TiDB Cloud
+```
 
-### 1. Base de datos
-En el panel de SnapDeploy agrega el complemento **MySQL** y anota su host, puerto, base, usuario y contraseña.
+### 1. Base de datos: TiDB Cloud Starter
+SnapDeploy no incluye base de datos en su plan gratis, así que usamos **TiDB Cloud Starter** (gratis, sin tarjeta y **compatible con MySQL**: el código Java no cambia).
+- Instancia *Starter* en AWS `us-east-1`, límite de gasto **$0**.
+- Botón **Connect → Java** para ver host, puerto (`4000`) y usuario (lleva un prefijo, ej. `xxxx.root`). **Generate Password** muestra la contraseña una sola vez.
+- URL JDBC (TLS obligatorio):
+  ```
+  jdbc:mysql://<host>:4000/task_planner_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&serverTimezone=UTC
+  ```
 
-### 2. Backend
-- **New container → GitHub →** este repositorio, rama `main`, **Root directory: `backend`** (usa el `Dockerfile` de esa carpeta).
-- Variables de entorno:
+### 2. Backend → contenedor `gestor-tareas-api`
+- **Deploy from GitHub →** este repositorio, rama **`main`**, Advanced Options → **Root Directory: `backend`**. Tamaño *Small* (gratis).
+- En la pantalla *Database* elegir **"I'm using an external / hosted MySQL"** (no crear el complemento: es de pago).
+- Variables de entorno (SnapDeploy las rellena con los ejemplos de `.env.example`: hay que **cambiarlas**):
 
 | Variable | Valor |
 |---|---|
-| `SPRING_DATASOURCE_URL` | `jdbc:mysql://<host>:<puerto>/<base>?useSSL=true&serverTimezone=UTC` (si el complemento no la crea solo) |
-| `SPRING_DATASOURCE_USERNAME` | usuario del complemento MySQL |
-| `SPRING_DATASOURCE_PASSWORD` | contraseña del complemento MySQL |
-| `JWT_SECRET` | texto aleatorio de 32+ caracteres (distinto al de tu PC) |
-| `CORS_ALLOWED_ORIGINS` | URL pública del frontend, ej. `https://gestor-tareas-front.snapdeploy.app` |
-| `JAVA_OPTS` | `-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -Xss512k` (ya viene en el Dockerfile) |
+| `SPRING_DATASOURCE_URL` | la URL JDBC de TiDB (arriba) |
+| `SPRING_DATASOURCE_USERNAME` | usuario de TiDB (`xxxx.root`) |
+| `SPRING_DATASOURCE_PASSWORD` | contraseña de TiDB |
+| `JWT_SECRET` | texto aleatorio de 48 caracteres, **distinto** al de tu PC |
+| `CORS_ALLOWED_ORIGINS` y `APP_CORS_ALLOWED_ORIGINS` | URL del frontend |
+| `SHOW_SQL` | `false` |
 
-- Prueba: `https://<url-del-backend>/api/tasks` debe responder **401** (está vivo y protegido).
+- Prueba: `https://<url-del-backend>/api/tasks` responde **401** (vivo y protegido).
 
-### 3. Frontend
-- **New container → GitHub →** este repositorio, rama `main`, **Root directory: vacío** (la raíz, donde está `index.html`). SnapDeploy lo detecta como sitio estático.
-- Antes, pon la URL del backend en `js/api.js`:
-  ```js
-  const PRODUCTION_API_URL = 'https://<url-del-backend>';
-  ```
-- Copia la URL pública del frontend en `CORS_ALLOWED_ORIGINS` del backend.
+### 3. Frontend → contenedor `gestor-tareas`
+- SnapDeploy permite **un contenedor por rama**, así que el frontend se despliega desde la rama **`frontend`** (mismo código que `main`). Root Directory vacío: usa el `Dockerfile` de la raíz (nginx, puerto 80).
+- `js/api.js` ya tiene la URL del backend en `PRODUCTION_API_URL`.
+- Para publicar cambios del frontend: `git push origin main:frontend` y luego **Redeploy** en SnapDeploy.
 
-> En el plan gratuito los contenedores se duermen tras ~15 min sin visitas y tardan ~1 min en despertar. La primera carga puede ser lenta: el tablero muestra "Cargando tus tareas...".
-
-## URL del proyecto
-
-- Frontend: _pendiente de despliegue_
-- Backend: _pendiente de despliegue_
+> **Notas del plan gratis:** 5 despliegues cada 12 h (los fallidos cuentan), por eso "Auto Deploy on Push" está desactivado; 100 horas de contenedor encendido al mes; se duermen tras ~15 min sin visitas.
+>
+> **Por qué el `Dockerfile` del backend usa la imagen `maven` y no `./mvnw`:** SnapDeploy construye para procesadores ARM y ahí el wrapper falla al descomprimir Maven (`failed to untar`).
